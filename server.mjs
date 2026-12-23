@@ -228,26 +228,77 @@ function slugify(s) {
 }
 
 function buildStreamUrl(sid) {
+  if (!cfg.host || !cfg.username || !cfg.password) return null;
   const ext = cfg.output === "ts" ? "ts" : "m3u8";
   return `${cfg.host}/live/${cfg.username}/${cfg.password}/${sid}.${ext}`;
+}
+
+function readLocalJson(filename) {
+  const candidates = [
+    process.env[filename.toUpperCase().replace(/[^A-Z0-9]+/g, "_") + "_PATH"],
+    resolve(filename),
+    resolve("/data", filename),
+  ].filter(Boolean);
+  for (const p of candidates) {
+    if (existsSync(p)) {
+      try {
+        return JSON.parse(readFileSync(p, "utf-8"));
+      } catch (err) {
+        console.error(`[warn] Could not parse ${p}: ${err.message}`);
+      }
+    }
+  }
+  return null;
+}
+
+async function fetchStreamsFromApi() {
+  const url =
+    `${cfg.host}/player_api.php?username=${encodeURIComponent(cfg.username)}` +
+    `&password=${encodeURIComponent(cfg.password)}&action=get_live_streams`;
+  const res = await proxiedFetch(url, { proxyUrl: cfg.proxyUrl });
+  if (!res.ok) throw new Error(`get_live_streams HTTP ${res.status}`);
+  return res.json();
+}
+
+async function fetchCategoriesFromApi() {
+  try {
+    const url =
+      `${cfg.host}/player_api.php?username=${encodeURIComponent(cfg.username)}` +
+      `&password=${encodeURIComponent(cfg.password)}&action=get_live_categories`;
+    const res = await proxiedFetch(url, { proxyUrl: cfg.proxyUrl });
+    if (!res.ok) return [];
+    return await res.json();
+  } catch {
+    return [];
+  }
 }
 
 async function loadCatalogue() {
   if (cache) return cache;
   if (!loader) {
     loader = (async () => {
-      const u = (action) =>
-        `${cfg.host}/player_api.php?username=${encodeURIComponent(cfg.username)}` +
-        `&password=${encodeURIComponent(cfg.password)}&action=${action}`;
-      const [sRes, cRes] = await Promise.all([
-        proxiedFetch(u("get_live_streams"), { proxyUrl: cfg.proxyUrl }),
-        proxiedFetch(u("get_live_categories"), { proxyUrl: cfg.proxyUrl }),
-      ]);
-      if (!sRes.ok) throw new Error(`get_live_streams HTTP ${sRes.status}`);
-      const streams = await sRes.json();
-      const cats = cRes.ok ? await cRes.json() : [];
+      let streams = readLocalJson("channels.json");
+      let source = "channels.json";
+      if (!streams) {
+        if (!cfg.host || !cfg.username || !cfg.password) {
+          throw new Error(
+            "No channels.json file found and Xtream credentials are not configured. " +
+              "Place channels.json beside server.mjs (or at /data/channels.json), " +
+              "or open /admin to set credentials.",
+          );
+        }
+        streams = await fetchStreamsFromApi();
+        source = "xtream-api";
+      }
+
+      let cats = readLocalJson("categories.json");
+      if (!cats && cfg.host && cfg.username && cfg.password) {
+        cats = await fetchCategoriesFromApi();
+      }
+      cats = cats || [];
+
       const catName = new Map();
-      for (const c of cats || []) catName.set(String(c.category_id), String(c.category_name || ""));
+      for (const c of cats) catName.set(String(c.category_id), String(c.category_name || ""));
       const list = [];
       const seen = new Set();
       for (const s of streams || []) {
@@ -259,13 +310,12 @@ async function loadCatalogue() {
         list.push({
           id,
           name,
-          group: catName.get(String(s.category_id)) || "Uncategorised",
+          group: catName.get(String(s.category_id)) || `Category ${s.category_id || "?"}`,
           logo: s.stream_icon || null,
           url: buildStreamUrl(s.stream_id),
         });
       }
-      cache = { list, loadedAt: Date.now() };
-      // Expire after 6h.
+      cache = { list, loadedAt: Date.now(), source };
       setTimeout(() => {
         cache = null;
       }, 6 * 60 * 60 * 1000).unref?.();
@@ -527,9 +577,10 @@ const server = createServer(async (req, res) => {
     if (path === "/" || path === "/health" || path === "/healthz") {
       return json(res, 200, {
         ok: true,
-        xtreamHost: cfg.host,
+        xtreamHost: cfg.host || null,
         viaProxy: Boolean(cfg.proxyUrl),
         cached: Boolean(cache),
+        source: cache?.source || null,
         configured: Boolean(cfg.host && cfg.username && cfg.password),
       });
     }
@@ -568,12 +619,6 @@ const server = createServer(async (req, res) => {
 
     if (!isCatalogueRoute) {
       return json(res, 404, { error: `Unknown route: ${path}` });
-    }
-
-    if (!cfg.host || !cfg.username || !cfg.password) {
-      return json(res, 503, {
-        error: "Xtream credentials are not configured. Open /admin to set them.",
-      });
     }
 
     const { list } = await loadCatalogue();

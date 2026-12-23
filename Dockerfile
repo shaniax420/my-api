@@ -2,9 +2,10 @@ FROM node:20-alpine
 
 WORKDIR /app
 
-# No npm dependencies — just the script.
+# No npm dependencies — just the script and bundled catalogue.
 COPY package.json ./
 COPY server.mjs ./
+COPY channels.json ./
 
 # Persistent settings volume (admin-settings.json lives here).
 RUN mkdir -p /data
