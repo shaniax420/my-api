@@ -1,0 +1,6 @@
+node_modules
+.env
+.env.local
+admin-settings.json
+*.log
+.DS_Store

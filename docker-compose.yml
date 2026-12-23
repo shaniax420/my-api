@@ -1,0 +1,19 @@
+services:
+  xtream-json-api:
+    build: .
+    container_name: xtream-json-api
+    restart: unless-stopped
+    ports:
+      - "3001:3001"
+    environment:
+      # Option A — provide Xtream credentials via env vars.
+      XTREAM_HOST: ${XTREAM_HOST:-}
+      XTREAM_USERNAME: ${XTREAM_USERNAME:-}
+      XTREAM_PASSWORD: ${XTREAM_PASSWORD:-}
+      XTREAM_OUTPUT: ${XTREAM_OUTPUT:-m3u8}
+      XTREAM_HTTP_PROXY: ${XTREAM_HTTP_PROXY:-}
+      PORT: "3001"
+      # Option B — mount an admin-settings.json file (see volumes below).
+      ADMIN_SETTINGS_PATH: /data/admin-settings.json
+    volumes:
+      - ./data:/data

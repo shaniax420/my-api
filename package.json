@@ -1,0 +1,16 @@
+{
+  "name": "xtream-json-api",
+  "version": "1.0.0",
+  "description": "Tiny JSON-only API server for Xtream Codes catalogues. Zero dependencies, residential-proxy ready.",
+  "private": true,
+  "type": "module",
+  "main": "server.mjs",
+  "scripts": {
+    "start": "node server.mjs",
+    "dev": "node --watch server.mjs"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "license": "MIT"
+}
