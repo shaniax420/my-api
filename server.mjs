@@ -524,7 +524,7 @@ const server = createServer(async (req, res) => {
     const url = new URL(req.url, `http://${req.headers.host || "localhost"}`);
     const path = url.pathname.replace(/\/+$/, "") || "/";
 
-    if (path === "/" || path === "/health") {
+    if (path === "/" || path === "/health" || path === "/healthz") {
       return json(res, 200, {
         ok: true,
         xtreamHost: cfg.host,
@@ -559,6 +559,15 @@ const server = createServer(async (req, res) => {
       writeSettingsFile(validated);
       reloadConfig();
       return json(res, 200, { ok: true, saved: validated });
+    }
+
+    const isCatalogueRoute =
+      path === "/groups" ||
+      path === "/channels" ||
+      /^\/channel\/(.+)$/.test(path);
+
+    if (!isCatalogueRoute) {
+      return json(res, 404, { error: `Unknown route: ${path}` });
     }
 
     if (!cfg.host || !cfg.username || !cfg.password) {
